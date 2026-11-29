@@ -17,7 +17,18 @@ function load() {
   try { return JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); }
   catch { return {}; }
 }
-function persist() { fs.writeFileSync(DATA_FILE, JSON.stringify(links, null, 2)); }
+/* Persistence is atomic: the store is written to a temp file and then
+   renamed over data.json, so a crash (or a killed process) mid-write
+   can never leave a half-written data.json behind. A truncated store
+   would make load() fall back to {} on the next start and silently
+   lose every link; with the rename, the file on disk is always either
+   the old complete store or the new one, and no stray temp file is
+   left behind on the happy path. */
+function persist() {
+  const tmp = DATA_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(links, null, 2));
+  fs.renameSync(tmp, DATA_FILE);
+}
 
 /* Short codes are drawn with crypto.randomInt, not Math.random:
    Math.random is predictable, so an attacker who saw a few codes

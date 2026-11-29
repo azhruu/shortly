@@ -79,6 +79,24 @@ test("POST /api/shorten creates a link and GET /:code redirects it", async () =>
   assert.equal((await stats.json()).clicks, 1);
 });
 
+test("persistence is atomic: the data file on disk is always complete JSON", async () => {
+  const created = await postShorten({ url: "https://example.com/atomic-persist" });
+  assert.equal(created.status, 201);
+  const { code } = await created.json();
+
+  // The store on disk parses as JSON and holds the new link, and the
+  // temp file the write goes through is gone after the rename.
+  const stored = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+  assert.equal(stored[code].url, "https://example.com/atomic-persist");
+  assert.equal(fs.existsSync(`${process.env.DATA_FILE}.tmp`), false);
+
+  // A click also persists through the same atomic write.
+  await fetch(`${base}/${code}`, { redirect: "manual" });
+  const storedAfterClick = JSON.parse(fs.readFileSync(process.env.DATA_FILE, "utf8"));
+  assert.equal(storedAfterClick[code].clicks, 1);
+  assert.equal(fs.existsSync(`${process.env.DATA_FILE}.tmp`), false);
+});
+
 test("HEAD /:code returns redirect headers without counting a click", async () => {
   const created = await postShorten({ url: "https://example.com/head-check" });
   assert.equal(created.status, 201);
