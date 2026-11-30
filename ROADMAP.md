@@ -26,3 +26,4 @@ Each item lands as one complete, tested change.
 - [x] List endpoint accepts `?expired=true|false`, so a monitor can list only dead or only live links without fetching and sifting the whole store (polish)
 - [x] Redirects send Cache-Control: no-store, so a browser or proxy can never cache the 302 and silently skip click counting or expiry checks (polish)
 - [x] Persistence is atomic (write to data.json.tmp, then rename), so a crash mid-write can never leave a half-written data.json that load() would discard as {} — losing every link (polish)
+- [x] Graceful shutdown on SIGTERM/SIGINT: the server stops taking new connections, lets in-flight requests finish, then exits 0, so `docker stop` never drops a request mid-flight (polish)

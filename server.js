@@ -335,6 +335,23 @@ const server = http.createServer((req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Shortly listening on ${BASE}`));
+
+  /* Graceful shutdown: docker stop (and Ctrl-C) send SIGTERM/SIGINT,
+     and the default is to die at once, dropping any request in flight.
+     Closing the server first stops new connections and lets in-flight
+     ones finish, then the process exits cleanly (code 0) — so a
+     container restart never loses a redirect or a half-done create.
+     Idle keep-alive connections would hold close() open, so after
+     five seconds the process exits anyway. */
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
 module.exports = { server, makeCode };
