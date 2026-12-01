@@ -136,7 +136,17 @@ b.remove();};}</script>
 </body></html>`;
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, BASE);
+  /* The request target is parsed up front, and a malformed one (e.g.
+     an absolute-form target like http://%zz/ from a proxy or a
+     fuzzer) makes new URL throw — an uncaught throw inside a handler
+     kills the whole server process, the same class of bug as the
+     %zz link-code crash. Answer 400 and keep serving instead. */
+  let url;
+  try {
+    url = new URL(req.url, BASE);
+  } catch {
+    return send(res, 400, { error: "invalid request URL" });
+  }
 
   if (req.method === "GET" && url.pathname === "/") return send(res, 200, landing, "text/html");
 

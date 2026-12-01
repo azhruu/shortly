@@ -27,3 +27,4 @@ Each item lands as one complete, tested change.
 - [x] Redirects send Cache-Control: no-store, so a browser or proxy can never cache the 302 and silently skip click counting or expiry checks (polish)
 - [x] Persistence is atomic (write to data.json.tmp, then rename), so a crash mid-write can never leave a half-written data.json that load() would discard as {} — losing every link (polish)
 - [x] Graceful shutdown on SIGTERM/SIGINT: the server stops taking new connections, lets in-flight requests finish, then exits 0, so `docker stop` never drops a request mid-flight (polish)
+- [x] Malformed request target (e.g. absolute-form `http://%zz/`) answers 400 instead of crashing the server with an uncaught TypeError from `new URL` (polish)

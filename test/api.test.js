@@ -7,6 +7,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -319,5 +320,23 @@ test("malformed percent-encoding in a link code returns 400 and the server stays
     assert.match((await res.json()).error, /invalid URL encoding/);
   }
   // The server is still alive after the bad requests.
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+});
+
+test("malformed request target returns 400 and the server stays up", async () => {
+  // An absolute-form request target with a bad host (http://%zz/)
+  // makes new URL throw, which used to crash the server process
+  // (uncaught TypeError). fetch() normalises the URL before sending,
+  // so the raw target is sent with http.request instead.
+  const port = new URL(base).port;
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port, path: "http://%zz/", method: "GET" },
+      (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    req.on("error", reject);
+    req.end();
+  });
+  assert.equal(status, 400);
+  // The server is still alive after the bad request.
   assert.equal((await fetch(`${base}/health`)).status, 200);
 });
