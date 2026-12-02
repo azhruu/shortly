@@ -13,9 +13,47 @@ const BASE = process.env.BASE_URL || `http://localhost:${PORT}`;
 
 let links = load();
 
+/* A missing store is a first run, so it starts empty with no fuss. A
+   store that exists but cannot be read or parsed is different: the old
+   load() silently returned {} for that too, and the next persist()
+   would overwrite the corrupt file — every link lost, with nothing
+   left to recover. Instead the damaged file is moved aside to
+   data.json.corrupt-<timestamp> (same directory, so the rename always
+   works) and a warning goes to stderr, so the operator can inspect
+   or repair it while the server keeps running on an empty store. A
+   store that parses but is not a plain object (an array, a number)
+   counts as corrupt the same way: links[code] lookups would silently
+   misbehave on it. */
 function load() {
-  try { return JSON.parse(fs.readFileSync(DATA_FILE, "utf8")); }
-  catch { return {}; }
+  let raw;
+  try {
+    raw = fs.readFileSync(DATA_FILE, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return {};   // first run: no store yet
+    console.error(`Shortly: cannot read store ${DATA_FILE}: ${err.message}; starting empty`);
+    return {};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return quarantineCorrupt(`cannot parse store ${DATA_FILE}: ${err.message}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return quarantineCorrupt(`store ${DATA_FILE} is not a JSON object`);
+  }
+  return parsed;
+}
+
+function quarantineCorrupt(reason) {
+  const backup = `${DATA_FILE}.corrupt-${Date.now()}`;
+  try {
+    fs.renameSync(DATA_FILE, backup);
+    console.error(`Shortly: ${reason}; moved aside to ${backup}, starting empty`);
+  } catch (err) {
+    console.error(`Shortly: ${reason}; could not move it aside (${err.message}), starting empty`);
+  }
+  return {};
 }
 /* Persistence is atomic: the store is written to a temp file and then
    renamed over data.json, so a crash (or a killed process) mid-write
