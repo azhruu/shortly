@@ -145,8 +145,16 @@ function rateLimited(ip) {
   return 0;
 }
 
+/* Every response carries X-Content-Type-Options: nosniff, so a
+   browser never MIME-sniffs a reply into a different type than the
+   Content-Type says — most importantly the QR SVG (image/svg+xml),
+   which must never be reinterpreted as HTML and run as a page, and
+   the JSON error bodies, which must never be sniffed as HTML either.
+   The header is set here in send() so every JSON/HTML/SVG answer
+   gets it, and on the three raw writeHead calls in the HEAD redirect
+   branch below, which bypass send(). */
 function send(res, status, body, type = "application/json", extraHeaders = {}) {
-  res.writeHead(status, { "Content-Type": type, ...extraHeaders });
+  res.writeHead(status, { "Content-Type": type, "X-Content-Type-Options": "nosniff", ...extraHeaders });
   res.end(type === "application/json" ? JSON.stringify(body) : body);
 }
 
@@ -355,26 +363,26 @@ const server = http.createServer((req, res) => {
     const entry = links[url.pathname.slice(1)];
     if (!entry) {
       if (req.method === "HEAD") {
-        res.writeHead(404, { "Content-Type": "application/json" });
+        res.writeHead(404, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" });
         return res.end();
       }
       return send(res, 404, { error: "link not found" });
     }
     if (isExpired(entry)) {
       if (req.method === "HEAD") {
-        res.writeHead(410, { "Content-Type": "application/json" });
+        res.writeHead(410, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" });
         return res.end();
       }
       return send(res, 410, { error: "link has expired" });
     }
     if (req.method === "HEAD") {
-      res.writeHead(302, { Location: entry.url, "Cache-Control": "no-store" });
+      res.writeHead(302, { Location: entry.url, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
       return res.end();
     }
     entry.clicks++;
     entry.lastClicked = new Date().toISOString();
     persist();
-    res.writeHead(302, { Location: entry.url, "Cache-Control": "no-store" });
+    res.writeHead(302, { Location: entry.url, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     return res.end();
   }
 

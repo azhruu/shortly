@@ -41,6 +41,34 @@ test("GET / serves the landing page", async () => {
   assert.match(await res.text(), /Shortly/);
 });
 
+test("every response carries X-Content-Type-Options: nosniff", async () => {
+  // Landing page (HTML), health (JSON), create (JSON), redirect
+  // (302) and a HEAD probe (headers only) — the header must be on
+  // all of them, including the HEAD branch that bypasses send().
+  const landing = await fetch(`${base}/`);
+  assert.equal(landing.headers.get("x-content-type-options"), "nosniff");
+  await landing.text();
+
+  const health = await fetch(`${base}/health`);
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+  await health.text();
+
+  const created = await postShorten({ url: "https://example.com/nosniff" });
+  assert.equal(created.status, 201);
+  assert.equal(created.headers.get("x-content-type-options"), "nosniff");
+  const { code } = await created.json();
+
+  const redirect = await fetch(`${base}/${code}`, { redirect: "manual" });
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get("x-content-type-options"), "nosniff");
+  await redirect.text();
+
+  const head = await fetch(`${base}/${code}`, { method: "HEAD", redirect: "manual" });
+  assert.equal(head.status, 302);
+  assert.equal(head.headers.get("x-content-type-options"), "nosniff");
+  await head.text();
+});
+
 test("GET /health reports status, link count, expired count and uptime", async () => {
   await postShorten({ url: "https://example.com/health-check" });
   // A short-lived link, so the expired count has something to report.
