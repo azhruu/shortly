@@ -234,6 +234,15 @@ const server = http.createServer((req, res) => {
       if (tooBig) return;
       let body;
       try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "invalid JSON body" }); }
+      /* A JSON body of `null`, a number, a string or an array parses
+         fine but has no usable .url — and reading body.url on `null`
+         throws a TypeError that used to crash the whole server
+         process (uncaught, inside the request handler), the same
+         class of bug as the %zz link-code crash. A non-object body
+         is a 400 instead, and the server keeps serving. */
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return send(res, 400, { error: "request body must be a JSON object" });
+      }
       const target = body.url;
       if (typeof target !== "string") return send(res, 400, { error: "url must be a string" });
       if (target.length > MAX_URL_LENGTH) {

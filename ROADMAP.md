@@ -30,3 +30,4 @@ Each item lands as one complete, tested change.
 - [x] Malformed request target (e.g. absolute-form `http://%zz/`) answers 400 instead of crashing the server with an uncaught TypeError from `new URL` (polish)
 - [x] A corrupt store (unparsable, or valid JSON that is not an object) is moved aside to `data.json.corrupt-<timestamp>` with a stderr warning instead of being silently discarded and overwritten, so a damaged store can be inspected or repaired (polish)
 - [x] Every response carries `X-Content-Type-Options: nosniff`, so a browser never MIME-sniffs a reply into another type — most importantly the QR SVG, which must never be reinterpreted as HTML (polish)
+- [x] A non-object JSON body (`null`, a number, a string or an array) to POST /api/shorten answers 400 instead of crashing the server with an uncaught TypeError from reading body.url on null (polish)
