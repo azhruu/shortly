@@ -61,11 +61,24 @@ function quarantineCorrupt(reason) {
    would make load() fall back to {} on the next start and silently
    lose every link; with the rename, the file on disk is always either
    the old complete store or the new one, and no stray temp file is
-   left behind on the happy path. */
+   left behind on the happy path. A failed write (disk full, read-only
+   volume, missing parent directory) used to throw inside the request
+   handler and crash the whole server process — the same class of bug
+   as the %zz link-code crash. Instead persist() returns false and
+   logs the failure to stderr, so the server keeps serving: the create
+   handler rolls the link back and answers 500, while click counts
+   and deletes still answer from the in-memory state the running
+   server serves, with the failed write visible to the operator. */
 function persist() {
   const tmp = DATA_FILE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(links, null, 2));
-  fs.renameSync(tmp, DATA_FILE);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(links, null, 2));
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (err) {
+    console.error(`Shortly: cannot persist store ${DATA_FILE}: ${err.message}`);
+    return false;
+  }
+  return true;
 }
 
 /* Short codes are drawn with crypto.randomInt, not Math.random:
@@ -269,7 +282,14 @@ const server = http.createServer((req, res) => {
         code = makeCode();
       }
       links[code] = { url: target, clicks: 0, created: new Date().toISOString(), expiresAt };
-      persist();
+      /* A failed persist must not pretend the link exists: without a
+         store write it would vanish on the next restart, so the
+         in-memory insert is rolled back and the client gets a 500
+         instead of a 201 for a link that will not survive. */
+      if (!persist()) {
+        delete links[code];
+        return send(res, 500, { error: "could not save link, please try again" });
+      }
       return send(res, 201, { code, shortUrl: `${BASE}/${code}`, expiresAt });
     });
     return;
