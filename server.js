@@ -316,24 +316,39 @@ const server = http.createServer((req, res) => {
      expiresAt and reports how many were dropped, so the store does
      not fill up with dead links. Nothing expired means 0 deleted.
      Checked before the single-link DELETE below, and "expired" is a
-     reserved alias, so this path can never be a link code. */
+     reserved alias, so this path can never be a link code. A failed
+     persist rolls the purge back and answers 500, like the create
+     handler does: without a store write the "deleted" links would
+     come back on the next restart, so claiming them deleted would
+     be a lie the same way a 201 for an unsaved link was. */
   if (req.method === "DELETE" && url.pathname === "/api/links/expired") {
-    let deleted = 0;
+    const removed = [];
     for (const code of Object.keys(links)) {
-      if (isExpired(links[code])) { delete links[code]; deleted++; }
+      if (isExpired(links[code])) { removed.push([code, links[code]]); delete links[code]; }
     }
-    if (deleted > 0) persist();
-    return send(res, 200, { deleted });
+    if (removed.length > 0 && !persist()) {
+      for (const [code, entry] of removed) links[code] = entry;
+      return send(res, 500, { error: "could not save changes, please try again" });
+    }
+    return send(res, 200, { deleted: removed.length });
   }
 
   /* Delete a link: removes it from the store, so its short URL stops
-     redirecting and its stats disappear. Unknown codes get a 404. */
+     redirecting and its stats disappear. Unknown codes get a 404. A
+     failed persist rolls the delete back and answers 500, like the
+     create handler does: without a store write the link would be
+     back after a restart, so the client must not be told it is
+     gone. */
   if (req.method === "DELETE" && url.pathname.startsWith("/api/links/")) {
     const code = safeDecode(url.pathname.slice("/api/links/".length));
     if (code === null) return send(res, 400, { error: "invalid URL encoding in link code" });
     if (!links[code] || code.includes("/")) return send(res, 404, { error: "link not found" });
+    const removed = links[code];
     delete links[code];
-    persist();
+    if (!persist()) {
+      links[code] = removed;
+      return send(res, 500, { error: "could not save changes, please try again" });
+    }
     return send(res, 200, { code, deleted: true });
   }
 

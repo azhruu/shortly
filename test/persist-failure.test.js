@@ -51,6 +51,47 @@ async function startServer(dataFile) {
   return { child, port, getStderr: () => stderr };
 }
 
+test("a failed persist on delete answers 500 and the link stays", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shortly-persist-fail-del-"));
+  const dataFile = path.join(tmpDir, "data.json");
+
+  const { child, port, getStderr } = await startServer(dataFile);
+  try {
+    const created = await fetch(`http://127.0.0.1:${port}/api/shorten`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://example.com/keep-me", alias: "keepme" }),
+    });
+    assert.equal(created.status, 201);
+
+    // Make the store unwritable after the link exists: replacing
+    // data.json with a directory makes the atomic rename fail, so
+    // persist() returns false — the same failure a full disk or a
+    // read-only volume produces, without needing either.
+    fs.rmSync(dataFile);
+    fs.mkdirSync(dataFile);
+
+    const deleted = await fetch(`http://127.0.0.1:${port}/api/links/keepme`, {
+      method: "DELETE",
+    });
+    assert.equal(deleted.status, 500);
+    assert.match((await deleted.json()).error, /could not save changes/);
+    assert.match(getStderr(), /cannot persist store/);
+
+    // The delete was rolled back, so the link still redirects.
+    const stats = await fetch(`http://127.0.0.1:${port}/api/links/keepme`);
+    assert.equal(stats.status, 200);
+    assert.equal((await stats.json()).code, "keepme");
+
+    // The server is still alive after the failed write.
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(health.status, 200);
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("a failed persist answers 500, rolls the link back, and the server stays up", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shortly-persist-fail-"));
   // The parent directory does not exist, so the atomic write can never
