@@ -108,6 +108,21 @@ test("POST /api/shorten creates a link and GET /:code redirects it", async () =>
   assert.equal((await stats.json()).clicks, 1);
 });
 
+test("a URL with an embedded newline is stored normalised and redirects safely", async () => {
+  // The URL parser strips tabs/newlines, so this parses — but storing
+  // it raw would put the newline in the redirect's Location header,
+  // where writeHead throws ERR_INVALID_CHAR and crashes the server.
+  const created = await postShorten({ url: "https://example.com/a\nb c" });
+  assert.equal(created.status, 201);
+  const { code } = await created.json();
+
+  const redirect = await fetch(`${base}/${code}`, { redirect: "manual" });
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get("location"), "https://example.com/ab%20c");
+  // The server is still alive after the redirect.
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+});
+
 test("persistence is atomic: the data file on disk is always complete JSON", async () => {
   const created = await postShorten({ url: "https://example.com/atomic-persist" });
   assert.equal(created.status, 201);

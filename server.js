@@ -281,7 +281,14 @@ const server = http.createServer((req, res) => {
       } else {
         code = makeCode();
       }
-      links[code] = { url: target, clicks: 0, created: new Date().toISOString(), expiresAt };
+      /* Store the parsed URL's normalised href, not the raw input:
+         the URL parser silently strips tabs and newlines, so a target
+         like "https://example.com/a\nb" parses fine — but storing it
+         raw would put that newline into the redirect's Location
+         header, and writeHead throws ERR_INVALID_CHAR on it, crashing
+         the server on the first visit. The href is always header-safe
+         (spaces become %20, a bare host gains its trailing slash). */
+      links[code] = { url: parsed.href, clicks: 0, created: new Date().toISOString(), expiresAt };
       /* A failed persist must not pretend the link exists: without a
          store write it would vanish on the next restart, so the
          in-memory insert is rolled back and the client gets a 500
