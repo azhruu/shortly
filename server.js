@@ -264,6 +264,14 @@ const server = http.createServer((req, res) => {
       let parsed;
       try { parsed = new URL(target); } catch { return send(res, 400, { error: "invalid URL" }); }
       if (!/^https?:$/.test(parsed.protocol)) return send(res, 400, { error: "only http/https URLs are allowed" });
+      /* Embedded credentials (https://user:pass@host/) are rejected:
+         the stored target is handed back verbatim by the list and
+         stats endpoints and in the redirect's Location header, so
+         accepting one would publish the password to anyone who can
+         list links or follow the short URL. */
+      if (parsed.username || parsed.password) {
+        return send(res, 400, { error: "url must not contain credentials" });
+      }
       // Optional expiry: an ISO 8601 date/time in the future. Expired
       // links answer 410 Gone instead of redirecting (see below).
       let expiresAt = null;
