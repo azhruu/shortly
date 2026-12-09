@@ -354,10 +354,11 @@ const server = http.createServer((req, res) => {
      create handler does: without a store write the link would be
      back after a restart, so the client must not be told it is
      gone. */
-  if (req.method === "DELETE" && url.pathname.startsWith("/api/links/")) {
+  if (req.method === "DELETE" && url.pathname.startsWith("/api/links/") &&
+      !url.pathname.slice("/api/links/".length).includes("/")) {
     const code = safeDecode(url.pathname.slice("/api/links/".length));
     if (code === null) return send(res, 400, { error: "invalid URL encoding in link code" });
-    if (!links[code] || code.includes("/")) return send(res, 404, { error: "link not found" });
+    if (!links[code]) return send(res, 404, { error: "link not found" });
     const removed = links[code];
     delete links[code];
     if (!persist()) {
@@ -445,8 +446,47 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
 
+  /* A known path hit with the wrong method is a 405, not a 404: the
+     route exists, so telling the client it does not sends them
+     debugging the URL when the method is the actual mistake (a PUT
+     to /api/shorten, a POST to /health). The Allow header names the
+     methods the path does accept, as HTTP requires. Anything that
+     matches no route shape at all stays a plain 404. */
+  const allowed = allowedMethods(url.pathname);
+  if (allowed.length > 0) {
+    // A HEAD probe (e.g. HEAD /api/links) gets headers only, like
+    // the HEAD redirect branch above — never a JSON body.
+    if (req.method === "HEAD") {
+      res.writeHead(405, {
+        "Content-Type": "application/json",
+        "X-Content-Type-Options": "nosniff",
+        Allow: allowed.join(", "),
+      });
+      return res.end();
+    }
+    return send(res, 405,
+      { error: `method ${req.method} not allowed, use ${allowed.join(" or ")}` },
+      "application/json", { Allow: allowed.join(", ") });
+  }
+
   return send(res, 404, { error: "not found" });
 });
+
+/* The methods each route shape accepts, for the 405 answer above.
+   Fixed routes are matched before the generic code shapes, so
+   /health reports GET only (not the GET/HEAD a short code allows)
+   and /api/links/expired reports the stats GET plus the purge
+   DELETE. An empty list means the path is no route at all. */
+function allowedMethods(pathname) {
+  if (pathname === "/" || pathname === "/health") return ["GET"];
+  if (pathname === "/api/shorten") return ["POST"];
+  if (pathname === "/api/links") return ["GET"];
+  if (pathname === "/api/links/expired") return ["GET", "DELETE"];
+  if (/^\/api\/links\/[^/]+\/qr$/.test(pathname)) return ["GET"];
+  if (/^\/api\/links\/[^/]+$/.test(pathname)) return ["GET", "DELETE"];
+  if (/^\/[A-Za-z0-9_-]{1,30}$/.test(pathname)) return ["GET", "HEAD"];
+  return [];
+}
 
 if (require.main === module) {
   server.listen(PORT, () => console.log(`Shortly listening on ${BASE}`));
