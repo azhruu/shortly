@@ -42,7 +42,52 @@ function load() {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return quarantineCorrupt(`store ${DATA_FILE} is not a JSON object`);
   }
-  return parsed;
+  return dropInvalidEntries(parsed);
+}
+
+/* A store can parse as an object yet hold entries that are not links
+   at all — a hand-edit or a partial migration leaving {"abc": null}
+   or {"abc": "https://..."} behind. Every route assumes an entry is
+   an object with a url, so one such entry used to crash the server
+   on the first /health or list request (isExpired reading
+   .expiresAt of null). Entries that cannot be links are dropped at
+   load with a stderr warning naming their codes, while the valid
+   links around them are kept — quarantining the whole store over
+   one bad entry would lose good links for no reason. */
+function dropInvalidEntries(store) {
+  const dropped = [];
+  for (const [code, entry] of Object.entries(store)) {
+    if (!isValidEntry(code, entry)) { dropped.push(code); delete store[code]; continue; }
+    // Normalise survivors the way the create handler stores them, so
+    // a hand-edited url with an embedded newline can never reach a
+    // Location header raw, and a missing click count starts at 0
+    // instead of turning into NaN on the first visit.
+    entry.url = new URL(entry.url).href;
+    if (entry.clicks === undefined) entry.clicks = 0;
+  }
+  if (dropped.length > 0) {
+    console.error(
+      `Shortly: dropped ${dropped.length} invalid link(s) from store ${DATA_FILE}: ${dropped.join(", ")}`);
+  }
+  return store;
+}
+
+function isValidEntry(code, entry) {
+  if (!/^[A-Za-z0-9_-]{1,30}$/.test(code)) return false;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  if (typeof entry.url !== "string") return false;
+  let parsed;
+  try { parsed = new URL(entry.url); } catch { return false; }
+  if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) return false;
+  if (entry.clicks !== undefined &&
+      (typeof entry.clicks !== "number" || !Number.isFinite(entry.clicks) || entry.clicks < 0)) {
+    return false;
+  }
+  if (entry.expiresAt !== undefined && entry.expiresAt !== null &&
+      isNaN(new Date(entry.expiresAt).getTime())) {
+    return false;
+  }
+  return true;
 }
 
 function quarantineCorrupt(reason) {

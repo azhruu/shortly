@@ -123,3 +123,40 @@ test("a store that parses but is not an object is moved aside too", async () => 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("invalid entries are dropped at load, valid links around them kept", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "shortly-corrupt-"));
+  const dataFile = path.join(tmpDir, "data.json");
+  // A store that parses fine but holds entries that are not links:
+  // null and a bare string used to crash /health outright (isExpired
+  // reading .expiresAt of null), and a non-URL target could never
+  // redirect. The one real link must survive all three.
+  fs.writeFileSync(dataFile, JSON.stringify({
+    good: { url: "https://example.com/kept", clicks: 2, created: "2026-01-01T00:00:00.000Z", expiresAt: null },
+    badnull: null,
+    badstring: "https://example.com/not-an-entry",
+    badurl: { url: "not a url", clicks: 0 },
+  }));
+  const { child, port, getStderr } = await startServer(tmpDir, dataFile);
+
+  try {
+    const health = await getJson("/health", port);
+    assert.equal(health.status, 200);
+    assert.equal(health.body.links, 1);
+
+    const list = await getJson("/api/links", port);
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.map((entry) => entry.code), ["good"]);
+
+    // The surviving link still redirects, and the operator was told
+    // which codes were dropped.
+    const redirect = await fetch(`http://127.0.0.1:${port}/good`, { redirect: "manual" });
+    assert.equal(redirect.status, 302);
+    assert.equal(redirect.headers.get("location"), "https://example.com/kept");
+    assert.match(getStderr(), /dropped 3 invalid link\(s\)/);
+    assert.match(getStderr(), /badnull/);
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
