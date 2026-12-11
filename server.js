@@ -13,6 +13,17 @@ const BASE = process.env.BASE_URL || `http://localhost:${PORT}`;
 
 let links = load();
 
+/* The store has no prototype. On a plain object, inherited names
+   look like links that were never created: GET /constructor found
+   Object's constructor, read its (missing) url and crashed the
+   server putting undefined in the Location header, while creating
+   the alias "__proto__" silently set the store's prototype instead
+   of storing a link — it redirected until restart, then vanished,
+   because JSON.stringify never saw it. A null-prototype object
+   makes every code an ordinary own key: unknown codes miss, and
+   "__proto__"/"constructor" are usable aliases like any other. */
+function emptyStore() { return Object.create(null); }
+
 /* A missing store is a first run, so it starts empty with no fuss. A
    store that exists but cannot be read or parsed is different: the old
    load() silently returned {} for that too, and the next persist()
@@ -29,9 +40,9 @@ function load() {
   try {
     raw = fs.readFileSync(DATA_FILE, "utf8");
   } catch (err) {
-    if (err.code === "ENOENT") return {};   // first run: no store yet
+    if (err.code === "ENOENT") return emptyStore();   // first run: no store yet
     console.error(`Shortly: cannot read store ${DATA_FILE}: ${err.message}; starting empty`);
-    return {};
+    return emptyStore();
   }
   let parsed;
   try {
@@ -42,7 +53,7 @@ function load() {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return quarantineCorrupt(`store ${DATA_FILE} is not a JSON object`);
   }
-  return dropInvalidEntries(parsed);
+  return Object.assign(emptyStore(), dropInvalidEntries(parsed));
 }
 
 /* A store can parse as an object yet hold entries that are not links
@@ -98,7 +109,7 @@ function quarantineCorrupt(reason) {
   } catch (err) {
     console.error(`Shortly: ${reason}; could not move it aside (${err.message}), starting empty`);
   }
-  return {};
+  return emptyStore();
 }
 /* Persistence is atomic: the store is written to a temp file and then
    renamed over data.json, so a crash (or a killed process) mid-write
