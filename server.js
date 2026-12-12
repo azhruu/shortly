@@ -330,8 +330,13 @@ const server = http.createServer((req, res) => {
       }
       // Optional expiry: an ISO 8601 date/time in the future. Expired
       // links answer 410 Gone instead of redirecting (see below).
+      // An explicit null means "never expires" too: the stats and
+      // create responses report expiresAt as null for such links, so
+      // a client round-tripping that value back into a create used
+      // to get a baffling 400 ("must be in the future" -- new
+      // Date(null) is the epoch) for the server's own output.
       let expiresAt = null;
-      if (body.expiresAt !== undefined) {
+      if (body.expiresAt !== undefined && body.expiresAt !== null) {
         const when = new Date(body.expiresAt);
         if (isNaN(when.getTime())) return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
         if (when.getTime() <= Date.now()) return send(res, 400, { error: "expiresAt must be in the future" });
