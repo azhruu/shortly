@@ -337,6 +337,16 @@ const server = http.createServer((req, res) => {
       // Date(null) is the epoch) for the server's own output.
       let expiresAt = null;
       if (body.expiresAt !== undefined && body.expiresAt !== null) {
+        /* expiresAt must be an ISO 8601 string, like url and alias
+           must be strings: new Date() happily coerces other types,
+           so a numeric timestamp (1893456000000) or a one-element
+           array (["2030-01-01T..."]) used to be accepted and stored
+           even though neither is the documented format — and a
+           boolean or object silently became the epoch or an invalid
+           date with a misleading error. Reject non-strings up front. */
+        if (typeof body.expiresAt !== "string") {
+          return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
+        }
         const when = new Date(body.expiresAt);
         if (isNaN(when.getTime())) return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
         if (when.getTime() <= Date.now()) return send(res, 400, { error: "expiresAt must be in the future" });
