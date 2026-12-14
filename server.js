@@ -353,9 +353,18 @@ const server = http.createServer((req, res) => {
         expiresAt = when.toISOString();
       }
       let code;
-      if (body.alias !== undefined) {
+      /* An explicit null alias means "no preference, generate one",
+         the same way expiresAt: null means "never expires": clients
+         that always send the field (a form state object, a typed
+         request model) send null for "not set", and that used to get
+         a 400 ("alias must be 1-30 characters") for a perfectly
+         ordinary create. Any other non-string still 400s below. */
+      if (body.alias !== undefined && body.alias !== null) {
         const err = aliasError(body.alias);
-        if (err) return send(res, body.alias && links[body.alias] ? 409 : 400, { error: err });
+        /* 409 only for a genuine string clash: a non-string alias
+           like ["my-link"] coerces to that key in a lookup, but it
+           is a malformed alias (400), not a taken one. */
+        if (err) return send(res, typeof body.alias === "string" && links[body.alias] ? 409 : 400, { error: err });
         code = body.alias;
       } else {
         code = makeCode();
