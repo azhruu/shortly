@@ -178,6 +178,35 @@ function isExpired(entry) {
   return !!entry.expiresAt && Date.now() >= new Date(entry.expiresAt).getTime();
 }
 
+/* expiresAt is documented as ISO 8601, but new Date() also parses
+   loose formats ("Jan 1, 2030", "01/01/2030", a bare "2030") whose
+   meaning depends on the server's timezone and locale conventions,
+   and it silently rolls impossible dates over ("2030-02-30" becomes
+   2 March) — so a link could expire on a different day than the one
+   its creator asked for. Only a real ISO 8601 date (optionally with
+   a time and offset) is accepted, and every component must be in
+   range, February's length included. Returns null for anything else. */
+const ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+function parseIsoDate(value) {
+  const m = ISO_DATE_RE.exec(value);
+  if (!m) return null;
+  const [, year, month, day, hour, minute, second, offset] = m;
+  const y = Number(year), mo = Number(month), d = Number(day);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth[mo - 1]) return null;
+  if (hour !== undefined &&
+      (Number(hour) > 23 || Number(minute) > 59 ||
+       (second !== undefined && Number(second) > 59))) return null;
+  if (offset && offset !== "Z") {
+    const [oh, om] = offset.slice(1).split(":").map(Number);
+    if (oh > 14 || om > 59 || (oh === 14 && om !== 0)) return null;
+  }
+  const when = new Date(value);
+  return isNaN(when.getTime()) ? null : when;
+}
+
 /* Link codes come from the URL path, so decode them defensively: a
    malformed percent-escape (e.g. %zz) makes decodeURIComponent throw,
    and an uncaught throw inside a request handler kills the whole
@@ -347,8 +376,8 @@ const server = http.createServer((req, res) => {
         if (typeof body.expiresAt !== "string") {
           return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
         }
-        const when = new Date(body.expiresAt);
-        if (isNaN(when.getTime())) return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
+        const when = parseIsoDate(body.expiresAt);
+        if (!when) return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
         if (when.getTime() <= Date.now()) return send(res, 400, { error: "expiresAt must be in the future" });
         expiresAt = when.toISOString();
       }
