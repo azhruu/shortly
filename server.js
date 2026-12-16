@@ -387,8 +387,13 @@ const server = http.createServer((req, res) => {
          that always send the field (a form state object, a typed
          request model) send null for "not set", and that used to get
          a 400 ("alias must be 1-30 characters") for a perfectly
-         ordinary create. Any other non-string still 400s below. */
-      if (body.alias !== undefined && body.alias !== null) {
+         ordinary create. An empty or whitespace-only string is the
+         same "not set" from a form field left blank (the landing
+         page omits it, but other clients send the field as-is), so
+         it generates a code too. Any other non-string, and a real
+         alias with stray spaces, still 400s below. */
+      if (body.alias !== undefined && body.alias !== null &&
+          !(typeof body.alias === "string" && body.alias.trim() === "")) {
         const err = aliasError(body.alias);
         /* 409 only for a genuine string clash: a non-string alias
            like ["my-link"] coerces to that key in a lookup, but it
