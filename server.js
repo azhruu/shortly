@@ -434,13 +434,17 @@ const server = http.createServer((req, res) => {
      should not have to build the URL itself from the code and BASE.
      An optional ?expired=true|false filter lists only dead or only
      live links, so a monitor can find the expired ones without
-     fetching and sifting the whole store; any other value is a 400. */
+     fetching and sifting the whole store; any other value is a 400.
+     A blank value (?expired= or ?expired) is "not set", the same
+     way a blank alias or expiresAt is on create — a filter control
+     left unselected sends the parameter empty, and that used to get
+     a 400 for an ordinary list request, so it lists everything. */
   if (req.method === "GET" && url.pathname === "/api/links") {
     const filter = url.searchParams.get("expired");
-    if (filter !== null && filter !== "true" && filter !== "false") {
+    if (filter !== null && filter.trim() !== "" && filter !== "true" && filter !== "false") {
       return send(res, 400, { error: "expired filter must be true or false" });
     }
-    const wantExpired = filter === null ? null : filter === "true";
+    const wantExpired = filter === null || filter.trim() === "" ? null : filter === "true";
     return send(res, 200, Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
     })).filter((entry) => wantExpired === null || entry.expired === wantExpired));

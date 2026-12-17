@@ -48,6 +48,7 @@ curl localhost:3000/api/links
 # Only dead links, or only live ones:
 curl "localhost:3000/api/links?expired=true"
 curl "localhost:3000/api/links?expired=false"
+# A blank filter (?expired=) means "no filter", like omitting it.
 
 # Stats for one link (clicks, created, last click)
 curl localhost:3000/api/links/aB3xK9
@@ -134,4 +135,4 @@ Custom aliases → per-link stats endpoint → link expiry → rate limiting →
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400.
