@@ -363,9 +363,14 @@ const server = http.createServer((req, res) => {
       // create responses report expiresAt as null for such links, so
       // a client round-tripping that value back into a create used
       // to get a baffling 400 ("must be in the future" -- new
-      // Date(null) is the epoch) for the server's own output.
+      // Date(null) is the epoch) for the server's own output. An
+      // empty or whitespace-only string is the same "not set" from
+      // a date field left blank (matching a blank alias below), so
+      // it means "never expires" too; a real date with stray spaces
+      // still 400s in parseIsoDate below.
       let expiresAt = null;
-      if (body.expiresAt !== undefined && body.expiresAt !== null) {
+      if (body.expiresAt !== undefined && body.expiresAt !== null &&
+          !(typeof body.expiresAt === "string" && body.expiresAt.trim() === "")) {
         /* expiresAt must be an ISO 8601 string, like url and alias
            must be strings: new Date() happily coerces other types,
            so a numeric timestamp (1893456000000) or a one-element
