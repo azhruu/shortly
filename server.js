@@ -445,9 +445,33 @@ const server = http.createServer((req, res) => {
       return send(res, 400, { error: "expired filter must be true or false" });
     }
     const wantExpired = filter === null || filter.trim() === "" ? null : filter === "true";
-    return send(res, 200, Object.entries(links).map(([code, v]) => ({
+    /* An optional ?sort=clicks|created|code orders the list --
+       most-clicked first, newest first, or alphabetically -- so a
+       dashboard does not have to fetch and re-sort the whole store
+       itself. A blank value (?sort=) is "not set", matching a blank
+       expired filter, and keeps the store's insertion order; any
+       other value is a 400. Ties break by code, so the order is
+       deterministic even when clicks or timestamps are equal (two
+       links created in the same millisecond, or a hand-edited store
+       entry with no created time, which sorts as oldest). */
+    const sort = url.searchParams.get("sort");
+    if (sort !== null && sort.trim() !== "" &&
+        sort !== "clicks" && sort !== "created" && sort !== "code") {
+      return send(res, 400, { error: "sort must be clicks, created or code" });
+    }
+    const entries = Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
-    })).filter((entry) => wantExpired === null || entry.expired === wantExpired));
+    })).filter((entry) => wantExpired === null || entry.expired === wantExpired);
+    if (sort === "clicks") {
+      entries.sort((a, b) => b.clicks - a.clicks || a.code.localeCompare(b.code));
+    } else if (sort === "created") {
+      entries.sort((a, b) =>
+        String(b.created || "").localeCompare(String(a.created || "")) ||
+        a.code.localeCompare(b.code));
+    } else if (sort === "code") {
+      entries.sort((a, b) => a.code.localeCompare(b.code));
+    }
+    return send(res, 200, entries);
   }
 
   /* Bulk purge of expired links: removes every link past its

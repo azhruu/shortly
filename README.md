@@ -49,6 +49,11 @@ curl localhost:3000/api/links
 curl "localhost:3000/api/links?expired=true"
 curl "localhost:3000/api/links?expired=false"
 # A blank filter (?expired=) means "no filter", like omitting it.
+# Order the list: most-clicked first, newest first, or alphabetical
+# (ties break by code; a blank ?sort= keeps insertion order):
+curl "localhost:3000/api/links?sort=clicks"
+curl "localhost:3000/api/links?sort=created"
+curl "localhost:3000/api/links?sort=code"
 
 # Stats for one link (clicks, created, last click)
 curl localhost:3000/api/links/aB3xK9
@@ -135,4 +140,4 @@ Custom aliases → per-link stats endpoint → link expiry → rate limiting →
 
 ## License
 
-MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400.
+MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400. `test/list-sort.test.js` verifies `?sort=clicks|created|code` ordering (including tie-breaking by code and combining with the expired filter), that a blank `?sort=` keeps insertion order, and that an unknown sort value returns 400.
