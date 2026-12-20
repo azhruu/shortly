@@ -459,6 +459,22 @@ const server = http.createServer((req, res) => {
         sort !== "clicks" && sort !== "created" && sort !== "code") {
       return send(res, 400, { error: "sort must be clicks, created or code" });
     }
+    /* An optional ?limit=N caps how many entries come back, applied
+       after the filter and sort below -- so ?sort=clicks&limit=10 is
+       the ten most-clicked links, and a dashboard never has to fetch
+       the whole store to show a top list. A blank value (?limit=) is
+       "not set", matching a blank sort or expired filter, and lists
+       everything; anything that is not a positive whole number
+       (0, -1, 1.5, "ten", a padded " 10") is a 400. A limit larger
+       than the list simply returns the whole list. */
+    const limitParam = url.searchParams.get("limit");
+    let limit = null;
+    if (limitParam !== null && limitParam.trim() !== "") {
+      if (!/^\d+$/.test(limitParam) || Number(limitParam) < 1) {
+        return send(res, 400, { error: "limit must be a positive whole number" });
+      }
+      limit = Number(limitParam);
+    }
     const entries = Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
     })).filter((entry) => wantExpired === null || entry.expired === wantExpired);
@@ -471,7 +487,7 @@ const server = http.createServer((req, res) => {
     } else if (sort === "code") {
       entries.sort((a, b) => a.code.localeCompare(b.code));
     }
-    return send(res, 200, entries);
+    return send(res, 200, limit === null ? entries : entries.slice(0, limit));
   }
 
   /* Bulk purge of expired links: removes every link past its
