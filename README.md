@@ -58,6 +58,9 @@ curl "localhost:3000/api/links?sort=code"
 # so this is the ten most-clicked links; a blank ?limit= lists all,
 # and anything that is not a positive whole number is a 400):
 curl "localhost:3000/api/links?sort=clicks&limit=10"
+# Skip entries before the cap, to page through the list (a blank
+# ?offset= starts from the first entry; past the end is empty):
+curl "localhost:3000/api/links?sort=clicks&limit=10&offset=10"
 
 # Stats for one link (clicks, created, last click)
 curl localhost:3000/api/links/aB3xK9
@@ -144,4 +147,4 @@ Custom aliases → per-link stats endpoint → link expiry → rate limiting →
 
 ## License
 
-MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400. `test/list-sort.test.js` verifies `?sort=clicks|created|code` ordering (including tie-breaking by code and combining with the expired filter), that a blank `?sort=` keeps insertion order, and that an unknown sort value returns 400.
+MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400. `test/list-sort.test.js` verifies `?sort=clicks|created|code` ordering (including tie-breaking by code and combining with the expired filter), that a blank `?sort=` keeps insertion order, and that an unknown sort value returns 400. `test/list-offset.test.js` verifies `?offset=N` skips entries after filtering and sorting and before `?limit=` (so limit+offset pages the most-clicked list), that a blank `?offset=` starts from the first entry, an offset past the end returns an empty list, and a negative, decimal or padded value returns 400.

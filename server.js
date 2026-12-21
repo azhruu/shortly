@@ -475,6 +475,23 @@ const server = http.createServer((req, res) => {
       }
       limit = Number(limitParam);
     }
+    /* An optional ?offset=N skips that many entries, applied after
+       the filter and sort and before the limit -- so
+       ?sort=clicks&limit=10&offset=10 is the second page of the
+       most-clicked list, and a dashboard can page through a large
+       store without fetching it whole. A blank value (?offset=) is
+       "not set", matching a blank limit, and starts from the first
+       entry; anything that is not a non-negative whole number
+       (-1, 1.5, "ten", a padded " 10") is a 400. An offset past the
+       end simply returns an empty list. */
+    const offsetParam = url.searchParams.get("offset");
+    let offset = 0;
+    if (offsetParam !== null && offsetParam.trim() !== "") {
+      if (!/^\d+$/.test(offsetParam)) {
+        return send(res, 400, { error: "offset must be a non-negative whole number" });
+      }
+      offset = Number(offsetParam);
+    }
     const entries = Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
     })).filter((entry) => wantExpired === null || entry.expired === wantExpired);
@@ -487,7 +504,7 @@ const server = http.createServer((req, res) => {
     } else if (sort === "code") {
       entries.sort((a, b) => a.code.localeCompare(b.code));
     }
-    return send(res, 200, limit === null ? entries : entries.slice(0, limit));
+    return send(res, 200, entries.slice(offset, limit === null ? undefined : offset + limit));
   }
 
   /* Bulk purge of expired links: removes every link past its
