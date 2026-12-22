@@ -504,7 +504,12 @@ const server = http.createServer((req, res) => {
     } else if (sort === "code") {
       entries.sort((a, b) => a.code.localeCompare(b.code));
     }
-    return send(res, 200, entries.slice(offset, limit === null ? undefined : offset + limit));
+    /* X-Total-Count reports how many entries match the expired
+       filter before offset/limit slice the page out, so a paging
+       client knows how many pages there are without fetching the
+       whole list just to count it. The body stays the plain array. */
+    return send(res, 200, entries.slice(offset, limit === null ? undefined : offset + limit),
+      "application/json", { "X-Total-Count": String(entries.length) });
   }
 
   /* Bulk purge of expired links: removes every link past its

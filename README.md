@@ -61,6 +61,10 @@ curl "localhost:3000/api/links?sort=clicks&limit=10"
 # Skip entries before the cap, to page through the list (a blank
 # ?offset= starts from the first entry; past the end is empty):
 curl "localhost:3000/api/links?sort=clicks&limit=10&offset=10"
+# Every list response carries an X-Total-Count header — how many
+# entries match the filter before offset/limit — so a paging client
+# knows the page count without fetching the whole list to count it:
+curl -i "localhost:3000/api/links?limit=10" | grep -i x-total-count
 
 # Stats for one link (clicks, created, last click)
 curl localhost:3000/api/links/aB3xK9
