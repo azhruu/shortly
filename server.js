@@ -492,9 +492,21 @@ const server = http.createServer((req, res) => {
       }
       offset = Number(offsetParam);
     }
+    /* An optional ?q=text searches the list: only entries whose code
+       or target URL contains the text (case-insensitively) come back,
+       so a dashboard with a search box need not fetch the whole store
+       to find one link. A blank value (?q=) is "not set", matching a
+       blank expired filter, and lists everything. The search combines
+       with the expired filter and applies before sort/offset/limit,
+       so X-Total-Count below counts the search matches. */
+    const query = url.searchParams.get("q");
+    const needle = query === null || query.trim() === "" ? null : query.toLowerCase();
     const entries = Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
-    })).filter((entry) => wantExpired === null || entry.expired === wantExpired);
+    })).filter((entry) =>
+      (wantExpired === null || entry.expired === wantExpired) &&
+      (needle === null || entry.code.toLowerCase().includes(needle) ||
+       entry.url.toLowerCase().includes(needle)));
     if (sort === "clicks") {
       entries.sort((a, b) => b.clicks - a.clicks || a.code.localeCompare(b.code));
     } else if (sort === "created") {
@@ -504,8 +516,8 @@ const server = http.createServer((req, res) => {
     } else if (sort === "code") {
       entries.sort((a, b) => a.code.localeCompare(b.code));
     }
-    /* X-Total-Count reports how many entries match the expired
-       filter before offset/limit slice the page out, so a paging
+    /* X-Total-Count reports how many entries match the expired and
+       search filters before offset/limit slice the page out, so a paging
        client knows how many pages there are without fetching the
        whole list just to count it. The body stays the plain array. */
     return send(res, 200, entries.slice(offset, limit === null ? undefined : offset + limit),
