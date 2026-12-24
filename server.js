@@ -501,8 +501,14 @@ const server = http.createServer((req, res) => {
        so X-Total-Count below counts the search matches. */
     const query = url.searchParams.get("q");
     const needle = query === null || query.trim() === "" ? null : query.toLowerCase();
+    /* Each entry also reports lastClicked (null when never clicked),
+       matching the stats endpoint: the field only exists on the stored
+       entry after a first click, so spreading the entry alone left it
+       absent for unclicked links and a client reading entry.lastClicked
+       could not tell "never clicked" from an older response shape. */
     const entries = Object.entries(links).map(([code, v]) => ({
       code, ...v, shortUrl: `${BASE}/${code}`, expired: isExpired(v),
+      lastClicked: v.lastClicked || null,
     })).filter((entry) =>
       (wantExpired === null || entry.expired === wantExpired) &&
       (needle === null || entry.code.toLowerCase().includes(needle) ||

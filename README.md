@@ -43,7 +43,7 @@ curl -i localhost:3000/aB3xK9
 # Probe it without counting a click (HEAD: same 302 headers, no body)
 curl -I localhost:3000/aB3xK9
 
-# List all links with click counts (each entry also reports "expired" and its "shortUrl", like the stats endpoint)
+# List all links with click counts (each entry also reports "expired", its "shortUrl" and "lastClicked" — null when never clicked — like the stats endpoint)
 curl localhost:3000/api/links
 # Only dead links, or only live ones:
 curl "localhost:3000/api/links?expired=true"
@@ -155,4 +155,4 @@ Custom aliases → per-link stats endpoint → link expiry → rate limiting →
 ## License
 
 MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a blank `?expired=` list filter (a filter control left unselected) lists everything instead of returning 400, while a padded or unknown value still returns 400. `test/list-sort.test.js` verifies `?sort=clicks|created|code` ordering (including tie-breaking by code and combining with the expired filter), that a blank `?sort=` keeps insertion order, and that an unknown sort value returns 400. `test/list-offset.test.js` verifies `?offset=N` skips entries after filtering and sorting and before `?limit=` (so limit+offset pages the most-clicked list), that a blank `?offset=` starts from the first entry, an offset past the end returns an empty list, and a negative, decimal or padded value returns 400.
- `test/list-search.test.js` verifies `?q=text` matches code or target URL case-insensitively, that a blank `?q=` lists everything, and that search combines with the expired filter, sort and limit (with `X-Total-Count` counting the matches).
+ `test/list-search.test.js` verifies `?q=text` matches code or target URL case-insensitively, that a blank `?q=` lists everything, and that search combines with the expired filter, sort and limit (with `X-Total-Count` counting the matches). `test/list-last-clicked.test.js` verifies every list entry reports `lastClicked` (null when never clicked, matching the stats endpoint, and the click time after a real visit).
