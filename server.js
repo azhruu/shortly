@@ -296,13 +296,16 @@ const server = http.createServer((req, res) => {
 
   /* Health check: a lightweight answer for Docker / uptime monitors,
      so they do not have to hit the link list. Reports how many links
-     are stored, how many of them have expired, and how long the
-     process has been up (whole seconds). */
+     are stored, how many of them have expired, how many clicks they
+     have taken in total (so a monitor can chart traffic without
+     fetching and summing the whole list), and how long the process
+     has been up (whole seconds). */
   if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, {
       status: "ok",
       links: Object.keys(links).length,
       expiredLinks: Object.values(links).filter(isExpired).length,
+      totalClicks: Object.values(links).reduce((sum, entry) => sum + (entry.clicks || 0), 0),
       uptimeSeconds: Math.floor(process.uptime()),
     });
   }
