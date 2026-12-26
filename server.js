@@ -448,8 +448,9 @@ const server = http.createServer((req, res) => {
       return send(res, 400, { error: "expired filter must be true or false" });
     }
     const wantExpired = filter === null || filter.trim() === "" ? null : filter === "true";
-    /* An optional ?sort=clicks|created|code orders the list --
-       most-clicked first, newest first, or alphabetically -- so a
+    /* An optional ?sort=clicks|created|code|lastClicked orders the
+       list -- most-clicked first, newest first, alphabetically, or
+       most recently clicked first (never-clicked links last) -- so a
        dashboard does not have to fetch and re-sort the whole store
        itself. A blank value (?sort=) is "not set", matching a blank
        expired filter, and keeps the store's insertion order; any
@@ -459,8 +460,9 @@ const server = http.createServer((req, res) => {
        entry with no created time, which sorts as oldest). */
     const sort = url.searchParams.get("sort");
     if (sort !== null && sort.trim() !== "" &&
-        sort !== "clicks" && sort !== "created" && sort !== "code") {
-      return send(res, 400, { error: "sort must be clicks, created or code" });
+        sort !== "clicks" && sort !== "created" && sort !== "code" &&
+        sort !== "lastClicked") {
+      return send(res, 400, { error: "sort must be clicks, created, code or lastClicked" });
     }
     /* An optional ?limit=N caps how many entries come back, applied
        after the filter and sort below -- so ?sort=clicks&limit=10 is
@@ -524,6 +526,12 @@ const server = http.createServer((req, res) => {
         a.code.localeCompare(b.code));
     } else if (sort === "code") {
       entries.sort((a, b) => a.code.localeCompare(b.code));
+    } else if (sort === "lastClicked") {
+      // ISO timestamps sort lexicographically; "" (never clicked)
+      // is older than any real time, so unclicked links come last.
+      entries.sort((a, b) =>
+        String(b.lastClicked || "").localeCompare(String(a.lastClicked || "")) ||
+        a.code.localeCompare(b.code));
     }
     /* X-Total-Count reports how many entries match the expired and
        search filters before offset/limit slice the page out, so a paging
