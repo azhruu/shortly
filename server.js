@@ -207,6 +207,49 @@ function parseIsoDate(value) {
   return isNaN(when.getTime()) ? null : when;
 }
 
+/* Target-URL validation, shared by create and update so the two can
+   never drift apart: a string within the length cap, http(s) only,
+   no embedded credentials (the stored target is handed back by the
+   list/stats endpoints and the redirect's Location header, so a
+   password in it would be published). Returns the parsed, normalised
+   href — the URL parser silently strips tabs and newlines, and
+   storing the raw input could put a raw newline into a Location
+   header and crash the server with ERR_INVALID_CHAR on the first
+   visit; the href is always header-safe. */
+function checkTarget(value) {
+  if (typeof value !== "string") return { error: "url must be a string" };
+  if (value.length > MAX_URL_LENGTH) {
+    return { error: `url must be ${MAX_URL_LENGTH} characters or less` };
+  }
+  let parsed;
+  try { parsed = new URL(value); } catch { return { error: "invalid URL" }; }
+  if (!/^https?:$/.test(parsed.protocol)) {
+    return { error: "only http/https URLs are allowed" };
+  }
+  if (parsed.username || parsed.password) {
+    return { error: "url must not contain credentials" };
+  }
+  return { url: parsed.href };
+}
+
+/* Expiry validation, shared by create and update: an explicit null
+   or a blank string (a date field left blank) means "never expires",
+   matching the null the stats endpoint reports; anything else must
+   be a real ISO 8601 date in the future — a non-string is never
+   silently coerced by new Date(). */
+function checkExpiresAt(value) {
+  if (value === null || (typeof value === "string" && value.trim() === "")) {
+    return { expiresAt: null };
+  }
+  if (typeof value !== "string") {
+    return { error: "expiresAt must be a valid ISO 8601 date" };
+  }
+  const when = parseIsoDate(value);
+  if (!when) return { error: "expiresAt must be a valid ISO 8601 date" };
+  if (when.getTime() <= Date.now()) return { error: "expiresAt must be in the future" };
+  return { expiresAt: when.toISOString() };
+}
+
 /* Link codes come from the URL path, so decode them defensively: a
    malformed percent-escape (e.g. %zz) makes decodeURIComponent throw,
    and an uncaught throw inside a request handler kills the whole
@@ -254,6 +297,53 @@ function rateLimited(ip) {
 function send(res, status, body, type = "application/json", extraHeaders = {}) {
   res.writeHead(status, { "Content-Type": type, "X-Content-Type-Options": "nosniff", ...extraHeaders });
   res.end(type === "application/json" ? JSON.stringify(body) : body);
+}
+
+/* Read a JSON request body with the size cap, shared by create and
+   update: oversized bodies answer 413, unparsable ones 400, and a
+   body that parses but is not an object (`null`, a number, a string,
+   an array) is a 400 too — reading fields off `null` would throw
+   inside the handler and kill the whole server process. */
+function readJsonBody(req, res, onBody) {
+  let raw = "";
+  let size = 0;
+  let tooBig = false;
+  req.on("data", (c) => {
+    if (tooBig) return;
+    size += c.length;
+    if (size > MAX_BODY_BYTES) {
+      tooBig = true;
+      send(res, 413, { error: `request body must be ${MAX_BODY_BYTES} bytes or less` });
+      req.destroy();
+      return;
+    }
+    raw += c;
+  });
+  req.on("end", () => {
+    if (tooBig) return;
+    let body;
+    try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "invalid JSON body" }); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return send(res, 400, { error: "request body must be a JSON object" });
+    }
+    onBody(body);
+  });
+}
+
+/* The per-link view the stats endpoint reports; the update endpoint
+   answers with the same shape, so a client sees the link exactly as
+   a stats read would show it after the change. */
+function linkView(code, entry) {
+  return {
+    code,
+    url: entry.url,
+    shortUrl: `${BASE}/${code}`,
+    clicks: entry.clicks,
+    created: entry.created,
+    expiresAt: entry.expiresAt || null,
+    expired: isExpired(entry),
+    lastClicked: entry.lastClicked || null,
+  };
 }
 
 const landing = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Shortly</title>
@@ -317,77 +407,17 @@ const server = http.createServer((req, res) => {
         { error: `too many requests, try again in ${retryAfter} seconds` },
         "application/json", { "Retry-After": String(retryAfter) });
     }
-    let raw = "";
-    let size = 0;
-    let tooBig = false;
-    req.on("data", (c) => {
-      if (tooBig) return;
-      size += c.length;
-      if (size > MAX_BODY_BYTES) {
-        tooBig = true;
-        send(res, 413, { error: `request body must be ${MAX_BODY_BYTES} bytes or less` });
-        req.destroy();
-        return;
-      }
-      raw += c;
-    });
-    req.on("end", () => {
-      if (tooBig) return;
-      let body;
-      try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "invalid JSON body" }); }
-      /* A JSON body of `null`, a number, a string or an array parses
-         fine but has no usable .url — and reading body.url on `null`
-         throws a TypeError that used to crash the whole server
-         process (uncaught, inside the request handler), the same
-         class of bug as the %zz link-code crash. A non-object body
-         is a 400 instead, and the server keeps serving. */
-      if (!body || typeof body !== "object" || Array.isArray(body)) {
-        return send(res, 400, { error: "request body must be a JSON object" });
-      }
-      const target = body.url;
-      if (typeof target !== "string") return send(res, 400, { error: "url must be a string" });
-      if (target.length > MAX_URL_LENGTH) {
-        return send(res, 400, { error: `url must be ${MAX_URL_LENGTH} characters or less` });
-      }
-      let parsed;
-      try { parsed = new URL(target); } catch { return send(res, 400, { error: "invalid URL" }); }
-      if (!/^https?:$/.test(parsed.protocol)) return send(res, 400, { error: "only http/https URLs are allowed" });
-      /* Embedded credentials (https://user:pass@host/) are rejected:
-         the stored target is handed back verbatim by the list and
-         stats endpoints and in the redirect's Location header, so
-         accepting one would publish the password to anyone who can
-         list links or follow the short URL. */
-      if (parsed.username || parsed.password) {
-        return send(res, 400, { error: "url must not contain credentials" });
-      }
-      // Optional expiry: an ISO 8601 date/time in the future. Expired
+    readJsonBody(req, res, (body) => {
+      const target = checkTarget(body.url);
+      if (target.error) return send(res, 400, { error: target.error });
+      // Optional expiry: an ISO 8601 date/time in the future, or
+      // null/blank for "never expires" (see checkExpiresAt). Expired
       // links answer 410 Gone instead of redirecting (see below).
-      // An explicit null means "never expires" too: the stats and
-      // create responses report expiresAt as null for such links, so
-      // a client round-tripping that value back into a create used
-      // to get a baffling 400 ("must be in the future" -- new
-      // Date(null) is the epoch) for the server's own output. An
-      // empty or whitespace-only string is the same "not set" from
-      // a date field left blank (matching a blank alias below), so
-      // it means "never expires" too; a real date with stray spaces
-      // still 400s in parseIsoDate below.
       let expiresAt = null;
-      if (body.expiresAt !== undefined && body.expiresAt !== null &&
-          !(typeof body.expiresAt === "string" && body.expiresAt.trim() === "")) {
-        /* expiresAt must be an ISO 8601 string, like url and alias
-           must be strings: new Date() happily coerces other types,
-           so a numeric timestamp (1893456000000) or a one-element
-           array (["2030-01-01T..."]) used to be accepted and stored
-           even though neither is the documented format — and a
-           boolean or object silently became the epoch or an invalid
-           date with a misleading error. Reject non-strings up front. */
-        if (typeof body.expiresAt !== "string") {
-          return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
-        }
-        const when = parseIsoDate(body.expiresAt);
-        if (!when) return send(res, 400, { error: "expiresAt must be a valid ISO 8601 date" });
-        if (when.getTime() <= Date.now()) return send(res, 400, { error: "expiresAt must be in the future" });
-        expiresAt = when.toISOString();
+      if (body.expiresAt !== undefined) {
+        const expiry = checkExpiresAt(body.expiresAt);
+        if (expiry.error) return send(res, 400, { error: expiry.error });
+        expiresAt = expiry.expiresAt;
       }
       let code;
       /* An explicit null alias means "no preference, generate one",
@@ -411,14 +441,8 @@ const server = http.createServer((req, res) => {
       } else {
         code = makeCode();
       }
-      /* Store the parsed URL's normalised href, not the raw input:
-         the URL parser silently strips tabs and newlines, so a target
-         like "https://example.com/a\nb" parses fine — but storing it
-         raw would put that newline into the redirect's Location
-         header, and writeHead throws ERR_INVALID_CHAR on it, crashing
-         the server on the first visit. The href is always header-safe
-         (spaces become %20, a bare host gains its trailing slash). */
-      links[code] = { url: parsed.href, clicks: 0, created: new Date().toISOString(), expiresAt };
+      // target.url is the normalised, header-safe href (see checkTarget).
+      links[code] = { url: target.url, clicks: 0, created: new Date().toISOString(), expiresAt };
       /* A failed persist must not pretend the link exists: without a
          store write it would vanish on the next restart, so the
          in-memory insert is rolled back and the client gets a 500
@@ -575,6 +599,52 @@ const server = http.createServer((req, res) => {
     return send(res, 200, { deleted: removed.length });
   }
 
+  /* Update a link: PUT /api/links/:code with a new target `url`
+     and/or a new `expiresAt`, so a short URL that has already been
+     shared (printed, posted) can be retargeted instead of abandoned
+     for a fresh code. Only the fields sent change — clicks, created
+     and lastClicked are kept — and validation is exactly create's
+     (checkTarget / checkExpiresAt), so an update can never store a
+     target or expiry a create would have rejected. Sending neither
+     field is a 400, an unknown code a 404, and `expiresAt: null`
+     (or blank) clears the expiry, which also revives an expired
+     link. A failed persist rolls the change back and answers 500,
+     like create and delete: without a store write the old target
+     would be back after a restart. */
+  if (req.method === "PUT" && url.pathname.startsWith("/api/links/") &&
+      url.pathname !== "/api/links/expired" &&
+      !url.pathname.slice("/api/links/".length).includes("/")) {
+    const code = safeDecode(url.pathname.slice("/api/links/".length));
+    if (code === null) return send(res, 400, { error: "invalid URL encoding in link code" });
+    const entry = links[code];
+    if (!entry) return send(res, 404, { error: "link not found" });
+    readJsonBody(req, res, (body) => {
+      if (body.url === undefined && body.expiresAt === undefined) {
+        return send(res, 400, { error: "nothing to update: send url and/or expiresAt" });
+      }
+      let target = null;
+      if (body.url !== undefined) {
+        target = checkTarget(body.url);
+        if (target.error) return send(res, 400, { error: target.error });
+      }
+      let expiry = null;
+      if (body.expiresAt !== undefined) {
+        expiry = checkExpiresAt(body.expiresAt);
+        if (expiry.error) return send(res, 400, { error: expiry.error });
+      }
+      const before = { url: entry.url, expiresAt: entry.expiresAt };
+      if (target) entry.url = target.url;
+      if (expiry) entry.expiresAt = expiry.expiresAt;
+      if (!persist()) {
+        entry.url = before.url;
+        entry.expiresAt = before.expiresAt;
+        return send(res, 500, { error: "could not save changes, please try again" });
+      }
+      return send(res, 200, linkView(code, entry));
+    });
+    return;
+  }
+
   /* Delete a link: removes it from the store, so its short URL stops
      redirecting and its stats disappear. Unknown codes get a 404. A
      failed persist rolls the delete back and answers 500, like the
@@ -622,16 +692,7 @@ const server = http.createServer((req, res) => {
     if (code === null) return send(res, 400, { error: "invalid URL encoding in link code" });
     const entry = links[code];
     if (!entry || code.includes("/")) return send(res, 404, { error: "link not found" });
-    return send(res, 200, {
-      code,
-      url: entry.url,
-      shortUrl: `${BASE}/${code}`,
-      clicks: entry.clicks,
-      created: entry.created,
-      expiresAt: entry.expiresAt || null,
-      expired: isExpired(entry),
-      lastClicked: entry.lastClicked || null,
-    });
+    return send(res, 200, linkView(code, entry));
   }
 
   /* Redirect a short code: GET counts a click and redirects (302).
@@ -703,14 +764,14 @@ const server = http.createServer((req, res) => {
    Fixed routes are matched before the generic code shapes, so
    /health reports GET only (not the GET/HEAD a short code allows)
    and /api/links/expired reports the stats GET plus the purge
-   DELETE. An empty list means the path is no route at all. */
+   DELETE ("expired" is reserved, so it is never an updatable link). An empty list means the path is no route at all. */
 function allowedMethods(pathname) {
   if (pathname === "/" || pathname === "/health") return ["GET"];
   if (pathname === "/api/shorten") return ["POST"];
   if (pathname === "/api/links") return ["GET"];
   if (pathname === "/api/links/expired") return ["GET", "DELETE"];
   if (/^\/api\/links\/[^/]+\/qr$/.test(pathname)) return ["GET"];
-  if (/^\/api\/links\/[^/]+$/.test(pathname)) return ["GET", "DELETE"];
+  if (/^\/api\/links\/[^/]+$/.test(pathname)) return ["GET", "PUT", "DELETE"];
   if (/^\/[A-Za-z0-9_-]{1,30}$/.test(pathname)) return ["GET", "HEAD"];
   return [];
 }
