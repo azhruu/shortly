@@ -35,7 +35,7 @@ test("a known path with the wrong method answers 405 with Allow", async () => {
     ["POST", "/", "GET"],
     ["DELETE", "/api/links", "GET"],
     ["PUT", "/api/links/expired", "GET, DELETE"],
-    ["POST", "/api/links/some-code", "GET, PUT, DELETE"],
+    ["POST", "/api/links/some-code", "GET, PUT, PATCH, DELETE"],
     ["DELETE", "/api/links/some-code/qr", "GET"],
     ["POST", "/some-code", "GET, HEAD"],
   ]) {

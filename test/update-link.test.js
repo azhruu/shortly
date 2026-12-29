@@ -104,7 +104,7 @@ test("PUT on an unknown code is 404; wrong method lists PUT in Allow", async () 
   const res = await put("nope", { url: "https://example.com" });
   assert.equal(res.status, 404);
 
-  const wrong = await fetch(`${base}/api/links/docs`, { method: "PATCH" });
+  const wrong = await fetch(`${base}/api/links/docs`, { method: "POST" });
   assert.equal(wrong.status, 405);
   assert.match(wrong.headers.get("allow"), /PUT/);
 });

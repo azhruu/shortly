@@ -599,8 +599,8 @@ const server = http.createServer((req, res) => {
     return send(res, 200, { deleted: removed.length });
   }
 
-  /* Update a link: PUT /api/links/:code with a new target `url`
-     and/or a new `expiresAt`, so a short URL that has already been
+  /* Update a link: PUT or PATCH /api/links/:code with a new target
+     `url` and/or a new `expiresAt`, so a short URL that has already been
      shared (printed, posted) can be retargeted instead of abandoned
      for a fresh code. Only the fields sent change — clicks, created
      and lastClicked are kept — and validation is exactly create's
@@ -610,8 +610,13 @@ const server = http.createServer((req, res) => {
      (or blank) clears the expiry, which also revives an expired
      link. A failed persist rolls the change back and answers 500,
      like create and delete: without a store write the old target
-     would be back after a restart. */
-  if (req.method === "PUT" && url.pathname.startsWith("/api/links/") &&
+     would be back after a restart. PATCH is accepted alongside PUT
+     because the update is partial by design -- only the fields sent
+     change -- so clients that follow HTTP semantics strictly (and
+     reserve PUT for full replacement) can use the method that
+     describes what they are doing; both run this same handler, so
+     their validation and answers can never drift apart. */
+  if ((req.method === "PUT" || req.method === "PATCH") && url.pathname.startsWith("/api/links/") &&
       url.pathname !== "/api/links/expired" &&
       !url.pathname.slice("/api/links/".length).includes("/")) {
     const code = safeDecode(url.pathname.slice("/api/links/".length));
@@ -771,7 +776,7 @@ function allowedMethods(pathname) {
   if (pathname === "/api/links") return ["GET"];
   if (pathname === "/api/links/expired") return ["GET", "DELETE"];
   if (/^\/api\/links\/[^/]+\/qr$/.test(pathname)) return ["GET"];
-  if (/^\/api\/links\/[^/]+$/.test(pathname)) return ["GET", "PUT", "DELETE"];
+  if (/^\/api\/links\/[^/]+$/.test(pathname)) return ["GET", "PUT", "PATCH", "DELETE"];
   if (/^\/[A-Za-z0-9_-]{1,30}$/.test(pathname)) return ["GET", "HEAD"];
   return [];
 }

@@ -98,6 +98,12 @@ curl -X PUT localhost:3000/api/links/aB3xK9 \
 curl -X PUT localhost:3000/api/links/aB3xK9 \
   -H 'Content-Type: application/json' \
   -d '{"expiresAt": null}'   # clear the expiry (revives an expired link)
+# PATCH works exactly the same way — the update is partial (only the
+# fields sent change), so either method describes it; both run the
+# same handler and answer with the same stats shape:
+curl -X PATCH localhost:3000/api/links/aB3xK9 \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://example.com/the/new/target"}'
 # Unknown codes return 404; sending neither field returns 400.
 
 # Delete a link (its short URL stops redirecting)
@@ -174,3 +180,4 @@ MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a b
  `test/list-search.test.js` verifies `?q=text` matches code or target URL case-insensitively, that a blank `?q=` lists everything, and that search combines with the expired filter, sort and limit (with `X-Total-Count` counting the matches). `test/list-last-clicked.test.js` verifies every list entry reports `lastClicked` (null when never clicked, matching the stats endpoint, and the click time after a real visit). `test/health-total-clicks.test.js` verifies `/health` reports `totalClicks` across all links, that a real click moves it, and that a HEAD probe does not. `test/list-sort-last-clicked.test.js` verifies `?sort=lastClicked` orders most recently clicked first with never-clicked links last (ties by code), and that it combines with `?limit=`. `test/list-sort-expires-at.test.js` verifies `?sort=expiresAt` orders soonest to expire first with never-expiring links last (ties by code), and that it combines with the expired filter and `?limit=`.
 
 `test/update-link.test.js` verifies PUT /api/links/:code retargets a link (normalised target, clicks/timestamps kept, persisted, redirect follows), changes and clears expiry (clearing revives an expired link), rejects everything create rejects without changing the link, and answers 404 for unknown codes with PUT named in the 405 Allow header.
+`test/patch-link.test.js` verifies PATCH /api/links/:code updates a link exactly like PUT (retarget with clicks/timestamps kept, expiry set and cleared reviving an expired link, persisted, redirect follows), rejects what create rejects without changing the link, answers 404 for unknown codes, and is named in the 405 Allow header for a link path.
