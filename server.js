@@ -330,6 +330,21 @@ function readJsonBody(req, res, onBody) {
   });
 }
 
+/* Unknown fields in a create/update body are a 400 naming the field,
+   not silently ignored: a client that sends "expiry" instead of
+   "expiresAt" (or "clicks" on an update, hoping to set the count)
+   otherwise gets a success for a link that does not do what they
+   asked — a never-expiring link where an expiring one was meant.
+   Returns the error message, or null when every field is known. */
+function unknownFieldError(body, allowed) {
+  for (const field of Object.keys(body)) {
+    if (!allowed.includes(field)) {
+      return `unknown field "${field}" (allowed: ${allowed.join(", ")})`;
+    }
+  }
+  return null;
+}
+
 /* The per-link view the stats endpoint reports; the update endpoint
    answers with the same shape, so a client sees the link exactly as
    a stats read would show it after the change. */
@@ -408,6 +423,8 @@ const server = http.createServer((req, res) => {
         "application/json", { "Retry-After": String(retryAfter) });
     }
     readJsonBody(req, res, (body) => {
+      const unknown = unknownFieldError(body, ["url", "alias", "expiresAt"]);
+      if (unknown) return send(res, 400, { error: unknown });
       const target = checkTarget(body.url);
       if (target.error) return send(res, 400, { error: target.error });
       // Optional expiry: an ISO 8601 date/time in the future, or
@@ -624,6 +641,8 @@ const server = http.createServer((req, res) => {
     const entry = links[code];
     if (!entry) return send(res, 404, { error: "link not found" });
     readJsonBody(req, res, (body) => {
+      const unknown = unknownFieldError(body, ["url", "expiresAt"]);
+      if (unknown) return send(res, 400, { error: unknown });
       if (body.url === undefined && body.expiresAt === undefined) {
         return send(res, 400, { error: "nothing to update: send url and/or expiresAt" });
       }
