@@ -80,7 +80,7 @@ test("PUT changes and clears expiry; clearing revives an expired link", async ()
 test("PUT rejects what create rejects, and changes nothing", async () => {
   for (const [body, pattern] of [
     [{}, /nothing to update/],
-    [{ alias: "other" }, /nothing to update/],
+    [{ alias: "other" }, /unknown field "alias"/],
     [{ url: 42 }, /url must be a string/],
     [{ url: "not a url" }, /invalid URL/],
     [{ url: "ftp://example.com" }, /only http\/https/],

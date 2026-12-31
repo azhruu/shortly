@@ -72,6 +72,9 @@ curl "localhost:3000/api/links?sort=clicks&limit=10&offset=10"
 # entries match the filter before offset/limit — so a paging client
 # knows the page count without fetching the whole list to count it:
 curl -i "localhost:3000/api/links?limit=10" | grep -i x-total-count
+# An unknown query parameter (e.g. ?limt=10) is a 400 naming it and
+# the allowed ones (expired, sort, limit, offset, q), not silently
+# ignored — a typo must not quietly return the whole store.
 
 # Stats for one link (clicks, created, last click)
 curl localhost:3000/api/links/aB3xK9
@@ -184,3 +187,4 @@ MIT — see [LICENSE](LICENSE). `test/empty-expired-filter.test.js` verifies a b
 `test/update-link.test.js` verifies PUT /api/links/:code retargets a link (normalised target, clicks/timestamps kept, persisted, redirect follows), changes and clears expiry (clearing revives an expired link), rejects everything create rejects without changing the link, and answers 404 for unknown codes with PUT named in the 405 Allow header.
 `test/patch-link.test.js` verifies PATCH /api/links/:code updates a link exactly like PUT (retarget with clicks/timestamps kept, expiry set and cleared reviving an expired link, persisted, redirect follows), rejects what create rejects without changing the link, answers 404 for unknown codes, and is named in the 405 Allow header for a link path.
 `test/unknown-field.test.js` verifies an unknown field in a create or update body (a typo like `expiry` for `expiresAt`, or `clicks` on an update) is a 400 naming the field and the allowed ones, creating and changing nothing, while known fields still work.
+`test/list-unknown-param.test.js` verifies an unknown query parameter on the list endpoint (a typo like `?limt=10`) is a 400 naming the parameter and the allowed ones, while the known parameters still work alone and combined.

@@ -484,6 +484,18 @@ const server = http.createServer((req, res) => {
      left unselected sends the parameter empty, and that used to get
      a 400 for an ordinary list request, so it lists everything. */
   if (req.method === "GET" && url.pathname === "/api/links") {
+    /* An unknown query parameter is a 400 naming it, not silently
+       ignored -- the same rule as unknown fields in a create/update
+       body. A typo like ?limt=10 or ?expird=true otherwise reports
+       success while returning the whole unfiltered store, exactly
+       what the parameter was meant to avoid. */
+    for (const param of url.searchParams.keys()) {
+      if (!["expired", "sort", "limit", "offset", "q"].includes(param)) {
+        return send(res, 400, {
+          error: `unknown query parameter "${param}" (allowed: expired, sort, limit, offset, q)`,
+        });
+      }
+    }
     const filter = url.searchParams.get("expired");
     if (filter !== null && filter.trim() !== "" && filter !== "true" && filter !== "false") {
       return send(res, 400, { error: "expired filter must be true or false" });
