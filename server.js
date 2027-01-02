@@ -489,12 +489,24 @@ const server = http.createServer((req, res) => {
        body. A typo like ?limt=10 or ?expird=true otherwise reports
        success while returning the whole unfiltered store, exactly
        what the parameter was meant to avoid. */
+    const seenParams = new Set();
     for (const param of url.searchParams.keys()) {
       if (!["expired", "sort", "limit", "offset", "q"].includes(param)) {
         return send(res, 400, {
           error: `unknown query parameter "${param}" (allowed: expired, sort, limit, offset, q)`,
         });
       }
+      /* A repeated parameter (?limit=1&limit=2) is ambiguous — this
+         server would read the first value while other frameworks
+         read the last — so it is a 400 naming the parameter, the
+         same strictness as an unknown one, instead of silently
+         honouring one of the two values the client sent. */
+      if (seenParams.has(param)) {
+        return send(res, 400, {
+          error: `query parameter "${param}" must appear at most once`,
+        });
+      }
+      seenParams.add(param);
     }
     const filter = url.searchParams.get("expired");
     if (filter !== null && filter.trim() !== "" && filter !== "true" && filter !== "false") {
